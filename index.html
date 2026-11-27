@@ -514,9 +514,7 @@ footer{border-top:1px solid var(--hair-soft);padding-block:36px;color:var(--fg-3
       <h2 data-reveal>Consulta el precio y ponle tu markup</h2>
       <p class="bajada" data-reveal>Cuéntanos de tu empresa y te mandamos el precio reseller de lo que elijas, los dos modelos de trabajo y la prueba gratis para un hotel de tu cartera.</p>
     </div>
-    <form class="f" id="form" action="https://formsubmit.co/resellers@racimo.tech" method="POST" novalidate>
-        <input type="hidden" name="_subject" value="Consulta de precio · Home · Racimo">
-        <input type="hidden" name="_template" value="table">
+    <form class="f" id="form" data-nexus-form="racimo-consulta" novalidate>
         <input type="hidden" name="Página" value="Home">
         <div class="campo"><label for="f-nombre">Nombre y apellido</label><input id="f-nombre" name="Nombre" autocomplete="name" required></div>
         <div class="campo"><label for="f-empresa">Empresa</label><input id="f-empresa" name="Empresa" autocomplete="organization" required></div>

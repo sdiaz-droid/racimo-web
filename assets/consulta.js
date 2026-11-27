@@ -62,20 +62,6 @@
       g.focus({ preventScroll: true });
     }
   }
-  // plan B: envío clásico de FormSubmit (el action del form); vuelve acá con ?enviado=1
-  function clasico() {
-    const pon = (n, v) => { let i = form.querySelector(`input[type=hidden][name="${n}"]`); if (!i) { i = document.createElement('input'); i.type = 'hidden'; i.name = n; form.appendChild(i); } i.value = v; };
-    pon('_captcha', 'false');
-    pon('_next', location.origin + location.pathname + '?enviado=1#form');
-    decir('enviando', 'El servidor de formularios está lento: lo enviamos por otra vía, ya vuelves a esta página…');
-    HTMLFormElement.prototype.submit.call(form);
-  }
-  if (new URLSearchParams(location.search).get('enviado') === '1') {
-    let n = ''; try { n = sessionStorage.getItem('racimo-consulta') || ''; } catch (e) {}
-    listo({ Nombre: n });
-    history.replaceState(null, '', location.pathname + '#form');
-  }
-
   // al volver con «Atrás» Chrome puede restaurar la página a mitad de un envío: se reinicia
   addEventListener('pageshow', e => { if (e.persisted && form.dataset.estado === 'enviando') { form.dataset.estado = ''; boton(false); callar(); } });
 
@@ -113,25 +99,46 @@
     const lento = setTimeout(() => decir('enviando', 'Enviando tu consulta… puede tardar unos segundos más.'), 4000);
     guardar(datos);
     const corte = new AbortController();
-    const reloj = setTimeout(() => corte.abort(), 12000);
+    const reloj = setTimeout(() => corte.abort(), 15000);
     try {
-      const r = await fetch('https://formsubmit.co/ajax/resellers@racimo.tech', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(datos), signal: corte.signal
+      // El formulario es de Nexus (data-nexus-form="<slug>"): el envío va a su endpoint
+      // relativo, que el sitio reenvía a Nexus. Ahí se crea el lead en el pipeline de
+      // Racimo. El captcha lo agrega el pixel de atribución (/js/track.js).
+      const slug = form.dataset.nexusForm;
+      if (!slug) throw Object.assign(new Error('sin-form'), { razon: 'el formulario no está conectado' });
+      const q = new URLSearchParams(location.search);
+      let T = null; try { T = (window.pxsolTrack && window.pxsolTrack.params) ? window.pxsolTrack.params() : null; } catch (e) {}
+      const TU = (T && T.utm) || {}, TC = (T && T.click) || {};
+      let J = (T && T.journey) || []; if (!J.length) J = [{ url: location.href, ref: document.referrer || '', ts: Date.now() }];
+      // Los nombres de los campos del formulario de Nexus «racimo-consulta» (los define
+      // su editor en /web/formularios del espacio Racimo).
+      const CAMPOS = { 'Nombre': 'nombre', 'Empresa': 'empresa', 'email': 'email', 'WhatsApp': 'whatsapp', 'País': 'pais',
+        'Hoteles en cartera': 'hoteles_en_cartera', 'Productos': 'que_quieres_sumar', 'Mensaje': 'algo_mas_que_quieras_contarnos', 'Página': 'pagina' };
+      const data = {};
+      for (const k in datos) data[CAMPOS[k] || k] = datos[k];
+      const cuerpo = {
+        slug, data,
+        utmSource: q.get('utm_source') || TU.utm_source || undefined, utmMedium: q.get('utm_medium') || TU.utm_medium || undefined,
+        utmCampaign: q.get('utm_campaign') || TU.utm_campaign || undefined, utmTerm: q.get('utm_term') || TU.utm_term || undefined,
+        utmContent: q.get('utm_content') || TU.utm_content || undefined,
+        gclid: q.get('gclid') || TC.gclid || undefined, fbclid: q.get('fbclid') || TC.fbclid || undefined, ttclid: q.get('ttclid') || TC.ttclid || undefined,
+        conversionUrl: location.href, referrerUrl: (T && T.referrer) || document.referrer || undefined, landingUrl: (T && T.landingUrl) || location.href, journey: J
+      };
+      const r = await fetch('/api/web-forms/submit', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(cuerpo), signal: corte.signal
       });
-      if (!r.ok) throw Object.assign(new Error('http'), { razon: `el servidor de formularios respondió con un error (${r.status})` });
-      const j = await r.json().catch(() => ({}));
-      if (String(j.success) !== 'true') throw Object.assign(new Error('fs'), { razon: j.message ? `el servidor de formularios dijo: «${j.message}»` : 'el servidor de formularios no confirmó el envío' });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw Object.assign(new Error('http'), { razon: r.status === 429 ? 'se enviaron muchas consultas seguidas desde tu conexión' : (j.error ? `el servidor respondió: «${j.error}»` : `el servidor de formularios respondió con un error (${r.status})`) });
+      }
       // 3 · enviado
       listo(datos);
     } catch (err) {
-      // sin conexión: no tiene sentido el plan B
       if (!navigator.onLine) {
         form.dataset.estado = 'error'; boton(false);
         decir('error', '<b>No se envió.</b> No hay conexión a internet. Revisa tu conexión y vuelve a tocar «Enviar consulta».');
         return;
       }
-      // 4 · el AJAX falló o tardó: plan B (envío clásico); si ni eso se puede, el motivo y qué hacer
-      try { return clasico(); } catch (e2) {}
       const razon = err.name === 'AbortError' ? 'el servidor de formularios no respondió a tiempo' : (err.razon || 'no pudimos conectar con el servidor de formularios');
       form.dataset.estado = 'error'; boton(false);
       decir('error', `<b>No se envió:</b> ${razon}. Vuelve a intentarlo en un momento o escríbenos a <a href="mailto:resellers@racimo.tech">resellers@racimo.tech</a>.`);
